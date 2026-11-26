@@ -1,0 +1,42 @@
+# All-in-one image for Render Free: Kafka (KRaft) + productor + consumidor + API.
+FROM apache/kafka:3.9.1 AS kafka
+
+FROM python:3.12-slim-bookworm
+
+USER root
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    JAVA_HOME=/opt/java/openjdk \
+    PATH="/opt/java/openjdk/bin:/opt/kafka/bin:${PATH}" \
+    KAFKA_HEAP_OPTS="-Xmx256m -Xms128m" \
+    KAFKA_BOOTSTRAP=localhost:9092 \
+    KAFKA_TOPIC=eventos-live \
+    KAFKA_GROUP=observatorio-consumidor \
+    PAISES_GEOJSON=/datos/paises.geojson \
+    PORT=10000
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        supervisor \
+    && rm -rf /var/lib/apt/lists/*
+
+# Java + Kafka from the official Apache Kafka image
+COPY --from=kafka /opt/java/openjdk /opt/java/openjdk
+COPY --from=kafka /opt/kafka /opt/kafka
+
+WORKDIR /app
+
+COPY pipeline/requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY pipeline/productor.py pipeline/consumidor.py pipeline/paises.py pipeline/api.py pipeline/fuentes.py ./
+COPY render/ ./render/
+COPY frontend/public/datos/paises.geojson /datos/paises.geojson
+
+RUN chmod +x /app/render/entrypoint.sh \
+    && mkdir -p /tmp/kafka-logs
+
+EXPOSE 10000
+CMD ["/app/render/entrypoint.sh"]
