@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 import asyncpg
 from aiokafka import AIOKafkaProducer
 
+from db_ssl import postgres_ssl_arg
+
 BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
 TOPIC = os.environ.get("KAFKA_TOPIC_REPLAY", "eventos-replay")
 POSTGRES_HOST = os.environ["POSTGRES_HOST"]
@@ -18,7 +20,6 @@ POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]
 POSTGRES_USER = os.environ["POSTGRES_USER"]
 POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
-POSTGRES_SSL = os.environ.get("POSTGRES_SSL", "").lower() in ("1", "true", "require")
 PAUSA = float(os.environ.get("REPLAY_PAUSA", "2"))
 
 
@@ -63,7 +64,7 @@ async def main():
         database=POSTGRES_DB,
         user=POSTGRES_USER,
         password=POSTGRES_PASSWORD,
-        ssl=POSTGRES_SSL or None,
+        ssl=postgres_ssl_arg(),
     )
     filas = await conn.fetch(
         """

@@ -10,6 +10,7 @@ import asyncpg
 from aiokafka import AIOKafkaConsumer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
+from db_ssl import postgres_ssl_arg
 from paises import asignar_pais, cargar_catalogo
 
 BOOTSTRAP = os.environ["KAFKA_BOOTSTRAP"]
@@ -22,7 +23,6 @@ POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]
 POSTGRES_USER = os.environ["POSTGRES_USER"]
 POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
-POSTGRES_SSL = os.environ.get("POSTGRES_SSL", "").lower() in ("1", "true", "require")
 
 
 def finito(valor):
@@ -258,7 +258,7 @@ async def conectar_postgres():
                 database=POSTGRES_DB,
                 user=POSTGRES_USER,
                 password=POSTGRES_PASSWORD,
-                ssl=POSTGRES_SSL or None,
+                ssl=postgres_ssl_arg(),
                 min_size=1,
                 max_size=2,
             )

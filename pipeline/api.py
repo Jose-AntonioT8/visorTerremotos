@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 
 from fuentes import URLS as FUENTES_URLS
 from fuentes import leer_fuente
+from db_ssl import postgres_ssl_arg
 from paises import asignar_pais, cargar_catalogo
 
 POSTGRES_HOST = os.environ["POSTGRES_HOST"]
@@ -24,7 +25,6 @@ POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]
 POSTGRES_USER = os.environ["POSTGRES_USER"]
 POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
-POSTGRES_SSL = os.environ.get("POSTGRES_SSL", "").lower() in ("1", "true", "require")
 MAX_PUNTOS = int(os.environ.get("MAX_PUNTOS", "5000"))
 PAISES_GEOJSON = os.environ.get("PAISES_GEOJSON", "/datos/paises.geojson")
 ORIGENES = [
@@ -42,7 +42,7 @@ async def vida(app: FastAPI):
         database=POSTGRES_DB,
         user=POSTGRES_USER,
         password=POSTGRES_PASSWORD,
-        ssl=POSTGRES_SSL or None,
+        ssl=postgres_ssl_arg(),
         min_size=1,
         max_size=4,
     )

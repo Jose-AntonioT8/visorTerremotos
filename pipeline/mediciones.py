@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import asyncpg
 
+from db_ssl import postgres_ssl_arg
 from paises import asignar_pais, cargar_catalogo
 
 POSTGRES_HOST = os.environ["POSTGRES_HOST"]
@@ -17,7 +18,6 @@ POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]
 POSTGRES_USER = os.environ["POSTGRES_USER"]
 POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
-POSTGRES_SSL = os.environ.get("POSTGRES_SSL", "").lower() in ("1", "true", "require")
 PAISES = os.environ.get("PAISES_GEOJSON", "/datos/paises.geojson")
 
 
@@ -65,7 +65,7 @@ async def ventanas():
     conn = await asyncpg.connect(
         host=POSTGRES_HOST, port=POSTGRES_PORT, database=POSTGRES_DB,
         user=POSTGRES_USER, password=POSTGRES_PASSWORD,
-        ssl=POSTGRES_SSL or None,
+        ssl=postgres_ssl_arg(),
     )
     print("\n# agregacion por hora, datos sinteticos", flush=True)
     base = datetime(2025, 1, 1, tzinfo=timezone.utc)
