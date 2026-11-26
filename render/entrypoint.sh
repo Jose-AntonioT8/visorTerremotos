@@ -6,7 +6,7 @@ export KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-127.0.0.1:9092}"
 export KAFKA_TOPIC="${KAFKA_TOPIC:-eventos-live}"
 export KAFKA_GROUP="${KAFKA_GROUP:-observatorio-consumidor}"
 export PAISES_GEOJSON="${PAISES_GEOJSON:-/datos/paises.geojson}"
-export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xmx256m -Xms128m}"
+export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xmx192m -Xms96m}"
 export CLUSTER_ID="${CLUSTER_ID:-4L6g3nShT-eMCtK--X86sw}"
 
 PROP=/app/render/server.properties
@@ -20,36 +20,23 @@ fi
 
 echo "Starting Kafka..."
 /opt/kafka/bin/kafka-server-start.sh "$PROP" &
-KAFKA_PID=$!
 
-echo "Waiting for Kafka on 127.0.0.1:9092..."
-ready=0
-for _ in $(seq 1 90); do
+# Wait only for TCP accept so the API can bind PORT quickly for Render.
+echo "Waiting for Kafka TCP on 127.0.0.1:9092..."
+for _ in $(seq 1 60); do
   if python -c "import socket; s=socket.create_connection(('127.0.0.1',9092),2); s.close()" 2>/dev/null; then
-    if /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1; then
-      ready=1
-      break
-    fi
-  fi
-  if ! kill -0 "$KAFKA_PID" 2>/dev/null; then
-    echo "Kafka process exited early"
-    wait "$KAFKA_PID" || true
-    exit 1
+    echo "Kafka TCP is accepting connections"
+    break
   fi
   sleep 2
 done
 
-if [ "$ready" != "1" ]; then
-  echo "Kafka did not become ready in time"
-  exit 1
-fi
-
-echo "Ensuring topic $KAFKA_TOPIC exists..."
+# Topic creation is best-effort; producers/consumers also auto-create if enabled.
 /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
   --create --if-not-exists \
   --topic "$KAFKA_TOPIC" \
   --partitions 1 \
-  --replication-factor 1 || true
+  --replication-factor 1 >/dev/null 2>&1 || true
 
 echo "Starting productor, consumidor and API on PORT=$PORT..."
 exec /usr/bin/supervisord -c /app/render/supervisord.conf

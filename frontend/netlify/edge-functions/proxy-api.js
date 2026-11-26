@@ -2,7 +2,7 @@
  * Reenvía /api/* a la API en Render (Kafka + productor + consumidor + uvicorn).
  * No consulta IGN/USGS/EMSC aquí: esas lecturas las hace el servicio `api`.
  */
-const API_UPSTREAM = "https://visor-terremotos.onrender.com";
+const API_UPSTREAM = "https://visor-terremotos-api.onrender.com";
 
 export default async (request) => {
   const incoming = new URL(request.url);
