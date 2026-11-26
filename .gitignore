@@ -4,5 +4,10 @@ datos/raw/
 # Local Netlify folder
 .netlify
 
+# DB dumps / temp migration artifacts
+dump_data.sql
+_clean_dump.sql
+_dump_manifest.txt
+_dump_chunks/
 
 docs/

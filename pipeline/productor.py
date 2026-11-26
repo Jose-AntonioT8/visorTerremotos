@@ -30,6 +30,7 @@ POSTGRES_PORT = int(os.environ.get("POSTGRES_PORT", "5432"))
 POSTGRES_DB = os.environ["POSTGRES_DB"]
 POSTGRES_USER = os.environ["POSTGRES_USER"]
 POSTGRES_PASSWORD = os.environ["POSTGRES_PASSWORD"]
+POSTGRES_SSL = os.environ.get("POSTGRES_SSL", "").lower() in ("1", "true", "require")
 
 DIA = datetime(2026, 10, 28, tzinfo=timezone.utc)
 
@@ -74,6 +75,7 @@ async def conectar_postgres():
                 database=POSTGRES_DB,
                 user=POSTGRES_USER,
                 password=POSTGRES_PASSWORD,
+                ssl=POSTGRES_SSL or None,
             )
         except Exception as exc:
             print(f"PostgreSQL no está listo (intento {intento}): {exc}", flush=True)
