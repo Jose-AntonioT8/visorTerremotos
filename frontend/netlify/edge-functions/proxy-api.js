@@ -1,8 +1,8 @@
 /**
- * Reenvía /api/* al contenedor Docker de la API (vía túnel ngrok).
+ * Reenvía /api/* a la API en Render (Kafka + productor + consumidor + uvicorn).
  * No consulta IGN/USGS/EMSC aquí: esas lecturas las hace el servicio `api`.
  */
-const TUNEL = "https://whoops-botanical-humorist.ngrok-free.dev";
+const API_UPSTREAM = "https://visor-terremotos.onrender.com";
 
 export default async (request) => {
   const incoming = new URL(request.url);
@@ -14,10 +14,9 @@ export default async (request) => {
   }
 
   try {
-    const upstream = await fetch(TUNEL + incoming.pathname + incoming.search, {
+    const upstream = await fetch(API_UPSTREAM + incoming.pathname + incoming.search, {
       method: "GET",
       headers: {
-        "ngrok-skip-browser-warning": "1",
         "user-agent": "observatorio-proxy",
       },
     });
@@ -27,7 +26,7 @@ export default async (request) => {
     headers.set("cache-control", "no-store");
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
-    return new Response(JSON.stringify({ error: "El túnel no responde: la API Docker no está accesible" }), {
+    return new Response(JSON.stringify({ error: "La API en Render no está accesible" }), {
       status: 502,
       headers: { "content-type": "application/json", "cache-control": "no-store" },
     });
