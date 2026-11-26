@@ -2,7 +2,7 @@
 set -euo pipefail
 
 export PORT="${PORT:-10000}"
-export KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-localhost:9092}"
+export KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-127.0.0.1:9092}"
 export KAFKA_TOPIC="${KAFKA_TOPIC:-eventos-live}"
 export KAFKA_GROUP="${KAFKA_GROUP:-observatorio-consumidor}"
 export PAISES_GEOJSON="${PAISES_GEOJSON:-/datos/paises.geojson}"
@@ -22,12 +22,14 @@ echo "Starting Kafka..."
 /opt/kafka/bin/kafka-server-start.sh "$PROP" &
 KAFKA_PID=$!
 
-echo "Waiting for Kafka on localhost:9092..."
+echo "Waiting for Kafka on 127.0.0.1:9092..."
 ready=0
 for _ in $(seq 1 90); do
-  if /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1; then
-    ready=1
-    break
+  if python -c "import socket; s=socket.create_connection(('127.0.0.1',9092),2); s.close()" 2>/dev/null; then
+    if /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server 127.0.0.1:9092 >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
   fi
   if ! kill -0 "$KAFKA_PID" 2>/dev/null; then
     echo "Kafka process exited early"
@@ -43,7 +45,7 @@ if [ "$ready" != "1" ]; then
 fi
 
 echo "Ensuring topic $KAFKA_TOPIC exists..."
-/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 \
+/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
   --create --if-not-exists \
   --topic "$KAFKA_TOPIC" \
   --partitions 1 \
