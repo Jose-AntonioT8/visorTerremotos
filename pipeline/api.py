@@ -34,6 +34,18 @@ ORIGENES = [
 ]
 
 
+async def asegurar_catalogo(app: FastAPI):
+    """Carga diferida del GeoJSON de países para no competir con Kafka al arrancar."""
+    if getattr(app.state, "paises", None) is not None:
+        return
+    paises = await asyncio.to_thread(cargar_catalogo, PAISES_GEOJSON)
+    app.state.paises = paises
+    app.state.nombres_pais = {
+        pais["country_id"]: pais.get("admin_name") or pais.get("name_es") for pais in paises
+    }
+    app.state.subregion_pais = {pais["country_id"]: pais.get("subregion") for pais in paises}
+
+
 @asynccontextmanager
 async def vida(app: FastAPI):
     app.state.pool = await asyncpg.create_pool(
@@ -44,13 +56,11 @@ async def vida(app: FastAPI):
         password=POSTGRES_PASSWORD,
         ssl=postgres_ssl_arg(),
         min_size=1,
-        max_size=4,
+        max_size=2,
     )
-    app.state.paises = await asyncio.to_thread(cargar_catalogo, PAISES_GEOJSON)
-    app.state.nombres_pais = {
-        pais["country_id"]: pais.get("admin_name") or pais.get("name_es") for pais in app.state.paises
-    }
-    app.state.subregion_pais = {pais["country_id"]: pais.get("subregion") for pais in app.state.paises}
+    app.state.paises = None
+    app.state.nombres_pais = {}
+    app.state.subregion_pais = {}
     yield
     await app.state.pool.close()
 
@@ -216,6 +226,7 @@ async def eventos_fuente(fuente: str):
     if clave not in FUENTES_URLS:
         return JSONResponse(status_code=404, content={"error": "Fuente no reconocida", "fuentes": list(FUENTES_URLS)})
     try:
+        await asegurar_catalogo(app)
         coleccion = await asyncio.to_thread(leer_fuente, clave)
         return await asyncio.to_thread(
             enriquecer_pais, coleccion, app.state.paises, app.state.nombres_pais

@@ -6,16 +6,26 @@ export KAFKA_BOOTSTRAP="${KAFKA_BOOTSTRAP:-127.0.0.1:9092}"
 export KAFKA_TOPIC="${KAFKA_TOPIC:-eventos-live}"
 export KAFKA_GROUP="${KAFKA_GROUP:-observatorio-consumidor}"
 export PAISES_GEOJSON="${PAISES_GEOJSON:-/datos/paises.geojson}"
-export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xmx128m -Xms64m}"
+# 128m OOMs on Free; 192m matches the last stable boot.
+export KAFKA_HEAP_OPTS="${KAFKA_HEAP_OPTS:--Xmx192m -Xms96m}"
 export CLUSTER_ID="${CLUSTER_ID:-4L6g3nShT-eMCtK--X86sw}"
 
 PROP=/app/render/server.properties
 LOG_DIR=/tmp/kafka-logs
 mkdir -p "$LOG_DIR"
 
-# Bind PORT immediately so Render health checks and clients get Supabase data
-# while Kafka / productor / consumidor are still starting.
-echo "Starting API on 0.0.0.0:$PORT before Kafka..."
+if [ ! -f "$LOG_DIR/meta.properties" ]; then
+  echo "Formatting Kafka KRaft storage..."
+  /opt/kafka/bin/kafka-storage.sh format -t "$CLUSTER_ID" -c "$PROP" --ignore-formatted
+fi
+
+# Start Kafka first so the JVM can claim heap before the API grows.
+echo "Starting Kafka..."
+/opt/kafka/bin/kafka-server-start.sh "$PROP" &
+
+# Bind PORT immediately (do not wait for Kafka readiness) so Render/clients
+# can read Supabase while the broker finishes booting.
+echo "Starting API on 0.0.0.0:$PORT without waiting for Kafka..."
 (
   while true; do
     python -m uvicorn api:app --host 0.0.0.0 --port "$PORT" || true
@@ -29,14 +39,6 @@ cleanup() {
   kill "$API_PID" 2>/dev/null || true
 }
 trap cleanup EXIT
-
-if [ ! -f "$LOG_DIR/meta.properties" ]; then
-  echo "Formatting Kafka KRaft storage..."
-  /opt/kafka/bin/kafka-storage.sh format -t "$CLUSTER_ID" -c "$PROP" --ignore-formatted
-fi
-
-echo "Starting Kafka..."
-/opt/kafka/bin/kafka-server-start.sh "$PROP" &
 
 echo "Waiting for Kafka TCP on 127.0.0.1:9092..."
 for _ in $(seq 1 60); do
@@ -55,6 +57,5 @@ done
   --replication-factor 1 >/dev/null 2>&1 || true
 
 echo "Starting productor and consumidor (API pid=$API_PID)..."
-# Replace this shell with supervisord; drop the EXIT trap so the API keeps running.
 trap - EXIT
 exec /usr/bin/supervisord -c /app/render/supervisord.conf

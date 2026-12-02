@@ -18,7 +18,7 @@ services:
       - key: POSTGRES_SSL
         value: require
       - key: KAFKA_HEAP_OPTS
-        value: "-Xmx128m -Xms64m"
+        value: "-Xmx192m -Xms96m"
       - key: CORS_ORIGINS
         value: https://visorterremotos.netlify.app,http://localhost:4200
       - key: POSTGRES_HOST
