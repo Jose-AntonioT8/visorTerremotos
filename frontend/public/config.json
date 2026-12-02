@@ -1,6 +1,6 @@
 {
   "mode": "api",
-  "apiUrl": "https://visorterremotos.netlify.app",
+  "apiUrl": "https://visor-terremotos-api.onrender.com",
   "refreshMs": 60000,
   "skipNgrokWarning": true
 }

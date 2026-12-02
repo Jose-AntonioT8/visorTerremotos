@@ -435,13 +435,35 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     this.selected.set(null);
   }
 
-  private async readJson<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
-    const response = await fetch(url, {
-      headers, cache: 'no-store',
-      signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(20000)])
-    });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return response.json() as Promise<T>;
+  private async readJson<T>(
+    url: string,
+    headers: Record<string, string> = {},
+    timeoutMs = 90000,
+    retries = 1,
+  ): Promise<T> {
+    let lastError: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const response = await fetch(url, {
+          headers,
+          cache: 'no-store',
+          signal: AbortSignal.any([this.controller.signal, AbortSignal.timeout(timeoutMs)]),
+        });
+        if (!response.ok) {
+          if (response.status >= 500 && attempt < retries) {
+            await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+            continue;
+          }
+          throw new Error(`HTTP ${response.status}`);
+        }
+        return response.json() as Promise<T>;
+      } catch (error) {
+        lastError = error;
+        if (this.controller.signal.aborted || attempt >= retries) break;
+        await new Promise((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('No se pudo leer JSON');
   }
 
   selectedSources(): SourceId[] {
@@ -496,7 +518,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
           if (cachedStats) {
             this.stats.set(cachedStats);
             if (!usedCache) {
-              this.status.set('Eventos actualizados; estadísticas desde la última copia local (API Docker no respondió).');
+              this.status.set('Eventos actualizados; estadísticas desde la última copia local (API no respondió).');
               return;
             }
           } else {
@@ -509,7 +531,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         }
       }
       if (usedCache) {
-        this.status.set('API Docker no disponible · mostrando la última copia guardada en el navegador');
+        this.status.set('API no disponible · mostrando la última copia guardada en el navegador');
       } else {
         this.status.set(config.mode === 'demo' ? 'Ejemplo estático: no representa actividad real' : 'API accesible · consulta completada');
       }
@@ -520,10 +542,10 @@ export class AppComponent implements AfterViewInit, OnDestroy {
         this.paintEvents(cached, true);
         const cachedStats = this.readCache()?.stats ?? null;
         if (cachedStats) this.stats.set(cachedStats);
-        this.sourceStatus.set('Sin respuesta de Docker · datos desde copia local');
-        this.status.set('API Docker no disponible · mostrando la última copia guardada en el navegador');
+        this.sourceStatus.set('Sin respuesta de la API · datos desde copia local');
+        this.status.set('API no disponible · mostrando la última copia guardada en el navegador');
       } else {
-        this.status.set('No se pudo actualizar y no hay copia local. Revisa API, túnel y CORS.');
+        this.status.set('No se pudo actualizar y no hay copia local. Revisa API y CORS.');
       }
     } finally {
       if (!this.destroyed && config.mode === 'api') {
@@ -592,7 +614,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     const ingestaVieja = typeof ingestedAt === 'number' && Number.isFinite(ingestedAt) && Date.now() - ingestedAt > 5 * 60 * 1000;
     this.ingestionWarning.set(ingestaVieja ? 'El productor parece parado: la última ingesta USGS supera 5 minutos, aunque la API responda.' : '');
     this.cacheNotice.set(fromCache
-      ? `Copia local del ${this.cacheSavedLabel()} (Docker apagado o sin respuesta).`
+      ? `Copia local del ${this.cacheSavedLabel()} (API en Render apagada o sin respuesta).`
       : '');
   }
 

@@ -188,7 +188,7 @@ async def excluir(conn, evento):
     print(f"Excluido {evento.get('id')}: {motivo}", flush=True)
 
 
-async def publicar_si_procede(conn, productor, evento, mode, source="usgs"):
+async def publicar_si_procede(conn, productor, evento, mode, source="usgs", contadores=None):
     tipo = (evento.get("properties") or {}).get("type")
     if tipo != "earthquake":
         await excluir(conn, evento)
@@ -203,10 +203,18 @@ async def publicar_si_procede(conn, productor, evento, mode, source="usgs"):
         return
     accion = await decision(conn, evento)
     if accion != "publicar":
-        print(f"No publico {evento['id']} updated={evento['properties']['updated']}: {accion}", flush=True)
+        if contadores is not None:
+            contadores[accion] = contadores.get(accion, 0) + 1
+        else:
+            print(
+                f"No publico {evento['id']} updated={evento['properties']['updated']}: {accion}",
+                flush=True,
+            )
         return
     await enviar(productor, evento, mode, source)
     await marcar_publicada(conn, evento)
+    if contadores is not None:
+        contadores["publicar"] = contadores.get("publicar", 0) + 1
 
 
 async def descargar_feed():
@@ -242,16 +250,24 @@ async def registrar_consulta(conn, url, record_count, resultado):
     )
 
 
+def resumen_decisiones(fuente, contadores):
+    partes = [f"{clave}={valor}" for clave, valor in sorted(contadores.items()) if valor]
+    detalle = ", ".join(partes) if partes else "sin decisiones"
+    print(f"Resumen {fuente.upper()}: {detalle}", flush=True)
+
+
 async def publicar_usgs(conn, productor):
     datos = await descargar_feed()
     if datos is None:
         await registrar_consulta(conn, FEED_URL, 0, "error")
         return
     features = datos.get("features") or []
+    contadores = {}
     for feature in features:
-        await publicar_si_procede(conn, productor, feature, "live", "usgs")
+        await publicar_si_procede(conn, productor, feature, "live", "usgs", contadores)
     await registrar_consulta(conn, FEED_URL, len(features), "ok")
     print(f"Consulta USGS correcta: {len(features)} features", flush=True)
+    resumen_decisiones("usgs", contadores)
 
 
 async def publicar_fuente_normalizada(conn, productor, fuente):
@@ -263,10 +279,12 @@ async def publicar_fuente_normalizada(conn, productor, fuente):
         await registrar_consulta(conn, url, 0, "error")
         return
     features = coleccion.get("features") or []
+    contadores = {}
     for feature in features:
-        await publicar_si_procede(conn, productor, feature, "live", fuente)
+        await publicar_si_procede(conn, productor, feature, "live", fuente, contadores)
     await registrar_consulta(conn, url, len(features), "ok")
     print(f"Consulta {fuente.upper()} correcta: {len(features)} features", flush=True)
+    resumen_decisiones(fuente, contadores)
 
 
 async def bucle_vivo(conn, productor):

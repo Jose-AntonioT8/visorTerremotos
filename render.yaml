@@ -1,0 +1,33 @@
+# Blueprint for the all-in-one pipeline API on Render Free.
+# Postgres lives in Supabase; set POSTGRES_* secrets in the Dashboard.
+services:
+  - type: web
+    name: visor-terremotos-api
+    runtime: docker
+    plan: free
+    region: frankfurt
+    branch: main
+    dockerfilePath: ./Dockerfile.render
+    dockerContext: .
+    healthCheckPath: /api/salud
+    envVars:
+      - key: MODE
+        value: live
+      - key: INTERVAL_SECONDS
+        value: "60"
+      - key: POSTGRES_SSL
+        value: require
+      - key: KAFKA_HEAP_OPTS
+        value: "-Xmx128m -Xms64m"
+      - key: CORS_ORIGINS
+        value: https://visorterremotos.netlify.app,http://localhost:4200
+      - key: POSTGRES_HOST
+        sync: false
+      - key: POSTGRES_PORT
+        sync: false
+      - key: POSTGRES_DB
+        sync: false
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
