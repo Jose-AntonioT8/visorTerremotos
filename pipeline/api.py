@@ -46,37 +46,63 @@ async def asegurar_catalogo(app: FastAPI):
     app.state.subregion_pais = {pais["country_id"]: pais.get("subregion") for pais in paises}
 
 
+async def abrir_pool():
+    return await asyncpg.create_pool(
+        host=POSTGRES_HOST,
+        port=POSTGRES_PORT,
+        database=POSTGRES_DB,
+        user=POSTGRES_USER,
+        password=POSTGRES_PASSWORD,
+        ssl=postgres_ssl_arg(),
+        min_size=1,
+        max_size=2,
+    )
+
+
+async def mantener_pool(app: FastAPI):
+    """Reintenta el login sin tumbar el proceso, para que Render vea el puerto."""
+    espera = 15
+    while True:
+        print(
+            f"Conectando a Postgres {POSTGRES_USER}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}",
+            flush=True,
+        )
+        try:
+            pool = await abrir_pool()
+        except Exception as exc:
+            app.state.pool = None
+            if es_fallo_de_clave(exc):
+                print(
+                    f"Login rechazado como {POSTGRES_USER}@{POSTGRES_HOST}. "
+                    "Supabase corta los intentos; se espera 3 min. "
+                    "En el pooler el usuario es postgres.<ref>.",
+                    flush=True,
+                )
+                espera = 180
+            else:
+                print(f"Postgres no disponible: {exc}. Reintento en {espera}s.", flush=True)
+            await asyncio.sleep(espera)
+            espera = min(max(espera * 2, 30), 180)
+            continue
+        app.state.pool = pool
+        print("Postgres conectado", flush=True)
+        return
+
+
 @asynccontextmanager
 async def vida(app: FastAPI):
-    print(
-        f"Conectando a Postgres {POSTGRES_USER}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}",
-        flush=True,
-    )
-    try:
-        app.state.pool = await asyncpg.create_pool(
-            host=POSTGRES_HOST,
-            port=POSTGRES_PORT,
-            database=POSTGRES_DB,
-            user=POSTGRES_USER,
-            password=POSTGRES_PASSWORD,
-            ssl=postgres_ssl_arg(),
-            min_size=1,
-            max_size=2,
-        )
-    except Exception as exc:
-        if es_fallo_de_clave(exc):
-            print(
-                "Supabase rechaza el login o tiene el cortacircuitos activo. "
-                "En el pooler el usuario es postgres.<ref>. "
-                "La contraseña en Render lleva un solo $.",
-                flush=True,
-            )
-        raise
+    app.state.pool = None
     app.state.paises = None
     app.state.nombres_pais = {}
     app.state.subregion_pais = {}
-    yield
-    await app.state.pool.close()
+    tarea = asyncio.create_task(mantener_pool(app))
+    try:
+        yield
+    finally:
+        tarea.cancel()
+        pool = getattr(app.state, "pool", None)
+        if pool is not None:
+            await pool.close()
 
 
 def enriquecer_pais(coleccion, paises, nombres):
@@ -139,9 +165,22 @@ async def error_base(request: Request, exc: asyncpg.PostgresError):
     return JSONResponse(status_code=503, content={"error": "La base de datos no está disponible"})
 
 
+def sin_base():
+    if getattr(app.state, "pool", None) is None:
+        return JSONResponse(
+            status_code=503, content={"error": "La base de datos no está disponible"}
+        )
+    return None
+
+
 @app.get("/api/salud")
 async def salud():
-    async with app.state.pool.acquire() as conn:
+    # 200 aunque Postgres aún no acepte el login: si esto devuelve 503, Render
+    # da el despliegue por fallido y vuelve a la imagen que reintenta cada 2 s.
+    pool = getattr(app.state, "pool", None)
+    if pool is None:
+        return {"estado": "sin_base", "last_ingestion": None}
+    async with pool.acquire() as conn:
         await conn.fetchval("SELECT 1")
         ingesta = await ultima_ingesta(conn)
     return {"estado": "ok", "last_ingestion": ingesta}
@@ -202,6 +241,8 @@ def parsear_fuentes(valor: str | None):
 
 @app.get("/api/paises")
 async def paises():
+    if (respuesta := sin_base()) is not None:
+        return respuesta
     async with app.state.pool.acquire() as conn:
         filas = await conn.fetch(
             """
@@ -291,6 +332,8 @@ async def eventos(
 
     where, argumentos = clausula(mode, start, end, min_mag, country_id, subregion, pedidas)
     origen = origen_eventos(mode)
+    if (respuesta := sin_base()) is not None:
+        return respuesta
     async with app.state.pool.acquire() as conn:
         total = await conn.fetchval(f"SELECT count(*) FROM {origen} e WHERE {where}", *argumentos)
         filas = await conn.fetch(
@@ -398,6 +441,8 @@ async def estadisticas(
     corte = 4.0 if min_mag is None or min_mag < 4 else min_mag
     where_corte, args_corte = clausula(mode, None, None, corte, country_id, subregion, pedidas)
     reciente_inicio = ahora - timedelta(hours=24)
+    if (respuesta := sin_base()) is not None:
+        return respuesta
     async with app.state.pool.acquire() as conn:
         resumen = await conn.fetchrow(
             f"""
