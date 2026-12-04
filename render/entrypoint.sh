@@ -29,8 +29,10 @@ echo "Starting API on 0.0.0.0:$PORT without waiting for Kafka..."
 (
   while true; do
     python -m uvicorn api:app --host 0.0.0.0 --port "$PORT" || true
-    echo "API exited; restarting in 2s..."
-    sleep 2
+    echo "API exited. Postgres ${POSTGRES_USER:-?}@${POSTGRES_HOST:-?}:${POSTGRES_PORT:-5432}."
+    echo "Si el log dice ECIRCUITBREAKER, Supabase ha cortado los logins. Cada reintento alarga el corte. Espera y revisa usuario (postgres.<ref> en el pooler) y contraseña (un solo \$)."
+    echo "Reintento en 60s..."
+    sleep 60
   done
 ) &
 API_PID=$!

@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 
 from fuentes import URLS as FUENTES_URLS
 from fuentes import leer_fuente
-from db_ssl import postgres_ssl_arg
+from db_ssl import es_fallo_de_clave, postgres_ssl_arg
 from paises import asignar_pais, cargar_catalogo
 
 POSTGRES_HOST = os.environ["POSTGRES_HOST"]
@@ -48,16 +48,30 @@ async def asegurar_catalogo(app: FastAPI):
 
 @asynccontextmanager
 async def vida(app: FastAPI):
-    app.state.pool = await asyncpg.create_pool(
-        host=POSTGRES_HOST,
-        port=POSTGRES_PORT,
-        database=POSTGRES_DB,
-        user=POSTGRES_USER,
-        password=POSTGRES_PASSWORD,
-        ssl=postgres_ssl_arg(),
-        min_size=1,
-        max_size=2,
+    print(
+        f"Conectando a Postgres {POSTGRES_USER}@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}",
+        flush=True,
     )
+    try:
+        app.state.pool = await asyncpg.create_pool(
+            host=POSTGRES_HOST,
+            port=POSTGRES_PORT,
+            database=POSTGRES_DB,
+            user=POSTGRES_USER,
+            password=POSTGRES_PASSWORD,
+            ssl=postgres_ssl_arg(),
+            min_size=1,
+            max_size=2,
+        )
+    except Exception as exc:
+        if es_fallo_de_clave(exc):
+            print(
+                "Supabase rechaza el login o tiene el cortacircuitos activo. "
+                "En el pooler el usuario es postgres.<ref>. "
+                "La contraseña en Render lleva un solo $.",
+                flush=True,
+            )
+        raise
     app.state.paises = None
     app.state.nombres_pais = {}
     app.state.subregion_pais = {}

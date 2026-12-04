@@ -17,7 +17,7 @@ import asyncpg
 from aiokafka import AIOKafkaProducer
 from aiokafka.admin import AIOKafkaAdminClient, NewTopic
 
-from db_ssl import postgres_ssl_arg
+from db_ssl import es_fallo_de_clave, postgres_ssl_arg
 from fuentes import URLS as FUENTES_URLS
 from fuentes import leer_fuente
 
@@ -79,6 +79,16 @@ async def conectar_postgres():
             )
         except Exception as exc:
             print(f"PostgreSQL no está listo (intento {intento}): {exc}", flush=True)
+            if es_fallo_de_clave(exc):
+                print(
+                    f"Login rechazado como {POSTGRES_USER}@{POSTGRES_HOST}. "
+                    "Supabase corta los intentos; se espera 3 min.",
+                    flush=True,
+                )
+                await asyncio.sleep(180)
+                if intento >= 3:
+                    break
+                continue
             await asyncio.sleep(espera)
             espera = min(espera * 2, 30)
     raise SystemExit("No se pudo conectar con PostgreSQL")
