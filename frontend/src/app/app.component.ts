@@ -40,6 +40,20 @@ type Stats = {
   };
 };
 type TableRow = { id: string; time: string; mag: string; depth: string; country: string; place: string; source: string };
+type MandoTarjeta = { etiqueta: string; valor: string; nota: string };
+type Mando = {
+  generado: number;
+  rango: string;
+  cobertura: number;
+  fuentes_txt: string;
+  chips: MandoTarjeta[];
+  kpis: MandoTarjeta[];
+  lecturas: { fuente: string; cuando: string; leidos: number }[];
+  bandas: Bucket[];
+  paises: { nombre: string; total: number }[];
+  mayores: { fecha: string; fuente: string; mag: number | null; lugar: string }[];
+  cuarentena: { motivo: string; total: number }[];
+};
 type QuakePoint = {
   lat: number;
   lng: number;
@@ -188,6 +202,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly selected = signal<QuakePoint | null>(null);
   readonly autoRotate = signal(true);
   readonly cacheNotice = signal('');
+  readonly vista = signal<'globo' | 'mando'>('globo');
+  readonly mando = signal<Mando | null>(null);
+  readonly mandoEstado = signal('');
 
   private globe?: GlobeInstance;
   private timer?: ReturnType<typeof setTimeout>;
@@ -204,6 +221,9 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   private countryShapes: CountryShape[] = [];
 
   async ngAfterViewInit(): Promise<void> {
+    this.vista.set(location.hash === '#mando' ? 'mando' : 'globo');
+    window.addEventListener('hashchange', this.alCambiarHash);
+    window.addEventListener('popstate', this.alCambiarHash);
     this.initGlobe();
     await Promise.all([this.loadCountryBorders(), this.loadCountryCatalog()]);
     try {
@@ -486,8 +506,42 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     return (event.target as HTMLInputElement).checked;
   }
 
+  mostrarVista(vista: 'globo' | 'mando', event?: Event): void {
+    event?.preventDefault();
+    this.vista.set(vista);
+    const hash = vista === 'mando' ? '#mando' : '#globo';
+    if (location.hash !== hash) history.pushState(null, '', hash);
+    if (vista === 'mando') void this.cargarMando();
+  }
+
+  private readonly alCambiarHash = (): void => {
+    const vista = location.hash === '#mando' ? 'mando' : 'globo';
+    this.vista.set(vista);
+    if (vista === 'mando') void this.cargarMando();
+  };
+
+  private async cargarMando(): Promise<void> {
+    const config = this.activeConfig;
+    if (!config || config.mode !== 'api') {
+      this.mandoEstado.set('El centro de mando lee la API en vivo.');
+      return;
+    }
+    const headers: Record<string, string> = {};
+    if (config.skipNgrokWarning) headers['ngrok-skip-browser-warning'] = '1';
+    try {
+      const data = await this.readJson<Mando>(`${config.apiUrl.replace(/\/$/, '')}/api/mando`, headers);
+      if (this.destroyed) return;
+      this.mando.set(data);
+      this.mandoEstado.set('');
+    } catch {
+      if (this.destroyed) return;
+      this.mandoEstado.set('No se pudo leer /api/mando. Si el despliegue acaba de salir, espera un minuto y recarga.');
+    }
+  }
+
   private async refresh(config: Config): Promise<void> {
     clearTimeout(this.timer);
+    if (this.vista() === 'mando') void this.cargarMando();
     try {
       const base = config.apiUrl.replace(/\/$/, '');
       const headers: Record<string, string> = {};
@@ -900,6 +954,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    window.removeEventListener('hashchange', this.alCambiarHash);
+    window.removeEventListener('popstate', this.alCambiarHash);
     clearTimeout(this.timer);
     clearTimeout(this.resumeRotateTimer);
     cancelAnimationFrame(this.radiusRaf);
