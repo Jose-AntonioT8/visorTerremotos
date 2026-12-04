@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse
 from fuentes import URLS as FUENTES_URLS
 from fuentes import leer_fuente
 from db_ssl import es_fallo_de_clave, postgres_ssl_arg
+from mando_datos import catalogo_2025
 from paises import asignar_pais, cargar_catalogo
 
 POSTGRES_HOST = os.environ["POSTGRES_HOST"]
@@ -151,23 +152,6 @@ def numero(valor):
     if not math.isfinite(valor):
         return None
     return valor
-
-
-def miles(n) -> str:
-    return f"{int(round(float(n))):,}".replace(",", ".")
-
-
-def es_num(n: float) -> str:
-    return f"{float(n):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def porcentaje(parte, total) -> str:
-    if not total:
-        return "0%"
-    return f"{100 * float(parte) / float(total):.1f}".replace(".", ",") + "%"
-
-
-MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 
 async def ultima_ingesta(conn):
@@ -436,7 +420,7 @@ def tramo_profundidad(valor):
 
 @app.get("/api/mando")
 async def mando():
-    """Cifras del centro de mando: calidad, últimas 24 h y reparto del catálogo vivo."""
+    """Datos del mismo centro de mando que el notebook. La figura se dibuja en el navegador."""
     if (respuesta := sin_base()) is not None:
         return respuesta
     ahora = datetime.now(timezone.utc)
@@ -444,7 +428,7 @@ async def mando():
         calidad = await conn.fetchrow(
             """
             WITH vivos AS (
-                SELECT event_id, mag, depth_km, place, country_id, source, occurred_at
+                SELECT event_id, mag, depth_km, place, country_id
                 FROM evento_actual
                 WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc')
             )
@@ -471,41 +455,22 @@ async def mando():
                   ) rev ON rev.event_id = v.event_id) AS revisados,
                 (SELECT COUNT(*) FROM pais) AS paises_mundo,
                 (SELECT COUNT(DISTINCT country_id) FROM vivos
-                  WHERE country_id IS NOT NULL) AS paises_con_sismo,
-                (SELECT MAX(occurred_at) FROM vivos) AS ultimo,
-                (SELECT MIN(occurred_at) FROM vivos) AS primero,
-                (SELECT COUNT(*) FROM vivos WHERE mag >= 6) AS fuertes,
-                (SELECT COUNT(*) FROM vivos WHERE country_id IS NOT NULL) AS con_pais
+                  WHERE country_id IS NOT NULL) AS paises_con_sismo
             """
         )
-        ultimo = calidad["ultimo"]
-        ingesta_parada = ultimo is not None and ultimo < ahora - timedelta(hours=24)
-        limite = (ultimo if ingesta_parada else ahora) - timedelta(hours=24)
-        n24 = await conn.fetchval(
+        eventos = await conn.fetch(
             """
-            SELECT COUNT(*) FROM evento_actual
-            WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc')
-              AND occurred_at >= $1
-            """,
-            limite,
-        )
-        media = await conn.fetchval(
-            """
-            SELECT avg(media_dia) FROM (
-                SELECT avg(mag) AS media_dia
-                FROM evento_actual
-                WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc')
-                  AND mag IS NOT NULL
-                GROUP BY date_trunc('day', occurred_at AT TIME ZONE 'UTC')
-            ) dias
-            """
-        )
-        por_fuente = await conn.fetch(
-            """
-            SELECT source, COUNT(*) AS total
-            FROM evento_actual
-            WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc')
-            GROUP BY source
+            SELECT e.source, e.occurred_at, e.mag, e.depth_km, e.lon, e.lat,
+                   CASE
+                     WHEN e.country_id IS NULL OR btrim(e.country_id) = '' OR e.country_id = 'SIN_PAIS'
+                     THEN 'Sin país'
+                     ELSE COALESCE(NULLIF(btrim(COALESCE(p.name_es, p.admin_name)), ''), 'Sin país')
+                   END AS pais,
+                   COALESCE(e.place, '') AS place
+            FROM evento_actual e
+            LEFT JOIN pais p ON p.country_id = e.country_id
+            WHERE e.mode = 'live' AND e.source IN ('usgs', 'ign', 'emsc')
+            ORDER BY e.occurred_at
             """
         )
         lecturas = await conn.fetch(
@@ -525,135 +490,55 @@ async def mando():
             ORDER BY fuente, consulted_at DESC
             """
         )
-        bandas = await conn.fetchrow(
-            """
-            SELECT
-                COUNT(*) FILTER (WHERE mag < 2) AS m0,
-                COUNT(*) FILTER (WHERE mag >= 2 AND mag < 3) AS m2,
-                COUNT(*) FILTER (WHERE mag >= 3 AND mag < 4) AS m3,
-                COUNT(*) FILTER (WHERE mag >= 4 AND mag < 5) AS m4,
-                COUNT(*) FILTER (WHERE mag >= 5 AND mag < 6) AS m5,
-                COUNT(*) FILTER (WHERE mag >= 6) AS m6
-            FROM evento_actual
-            WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc') AND mag IS NOT NULL
-            """
-        )
-        paises = await conn.fetch(
-            """
-            SELECT COALESCE(p.name_es, p.admin_name, e.country_id) AS nombre, COUNT(*) AS total
-            FROM evento_actual e
-            LEFT JOIN pais p ON p.country_id = e.country_id
-            WHERE e.mode = 'live' AND e.source IN ('usgs', 'ign', 'emsc')
-              AND e.country_id IS NOT NULL
-            GROUP BY 1
-            ORDER BY total DESC
-            LIMIT 8
-            """
-        )
-        mayores = await conn.fetch(
-            """
-            SELECT occurred_at, source, mag, place
-            FROM evento_actual
-            WHERE mode = 'live' AND source IN ('usgs', 'ign', 'emsc') AND mag IS NOT NULL
-            ORDER BY mag DESC, occurred_at DESC
-            LIMIT 6
-            """
-        )
         motivos = await conn.fetch(
             """
-            SELECT motivo, COUNT(*) AS total
+            SELECT motivo, COUNT(*) AS n
             FROM cuarentena
             GROUP BY motivo
-            ORDER BY total DESC
+            ORDER BY n DESC
             """
         )
-
-    vivos = int(calidad["vivos"] or 0)
-    conteo = {fila["source"]: int(fila["total"]) for fila in por_fuente}
-    if ingesta_parada and ultimo is not None:
-        nota_24 = (
-            f"ingesta parada · hasta {ultimo.day} {MESES[ultimo.month - 1]} "
-            f"{ultimo.strftime('%H:%M')} UTC"
-        )
-    else:
-        nota_24 = "ocurridos respecto a ahora"
-    rango = ""
-    if calidad["primero"] is not None and ultimo is not None:
-        rango = f"{calidad['primero'].date().isoformat()} → {ultimo.date().isoformat()}"
-    cobertura = round(100 * int(calidad["con_pais"] or 0) / vivos, 1) if vivos else 0.0
+        tabla_paises = await conn.fetch("SELECT admin_name, name_es FROM pais")
+    catalogo = await asyncio.to_thread(
+        catalogo_2025,
+        [(fila["admin_name"], fila["name_es"]) for fila in tabla_paises],
+    )
     return {
-        "generado": milis(ahora),
-        "rango": rango,
-        "cobertura": cobertura,
-        "fuentes_txt": " · ".join(
-            f"{nombre.upper()} {miles(conteo.get(nombre, 0))}" for nombre in ("usgs", "ign", "emsc")
-        ),
-        "chips": [
-            {
-                "etiqueta": "COMPLETITUD",
-                "valor": porcentaje(calidad["campos_llenos"], vivos * 4),
-                "nota": "mag · prof. · lugar · país",
-            },
-            {
-                "etiqueta": "CUARENTENA",
-                "valor": miles(calidad["en_cuarentena"] or 0),
-                "nota": f"{miles(calidad['pasaron'] or 0)} reingresaron al catálogo",
-            },
-            {
-                "etiqueta": "TRAZABILIDAD",
-                "valor": porcentaje(calidad["con_version"], vivos),
-                "nota": f"{miles(calidad['revisados'] or 0)} con revisión",
-            },
-            {
-                "etiqueta": "PAÍSES",
-                "valor": porcentaje(calidad["paises_con_sismo"], calidad["paises_mundo"]),
-                "nota": f"{miles(calidad['paises_con_sismo'] or 0)} de {miles(calidad['paises_mundo'] or 0)} países",
-            },
+        "ahora": milis(ahora),
+        "calidad": {
+            "vivos": int(calidad["vivos"] or 0),
+            "campos_llenos": int(calidad["campos_llenos"] or 0),
+            "en_cuarentena": int(calidad["en_cuarentena"] or 0),
+            "pasaron": int(calidad["pasaron"] or 0),
+            "con_version": int(calidad["con_version"] or 0),
+            "revisados": int(calidad["revisados"] or 0),
+            "paises_mundo": int(calidad["paises_mundo"] or 0),
+            "paises_con_sismo": int(calidad["paises_con_sismo"] or 0),
+        },
+        "eventos": [
+            [
+                milis(fila["occurred_at"]),
+                numero(fila["mag"]),
+                numero(fila["depth_km"]),
+                numero(fila["lon"]),
+                numero(fila["lat"]),
+                fila["source"],
+                fila["pais"],
+                fila["place"],
+            ]
+            for fila in eventos
         ],
-        "kpis": [
-            {"etiqueta": "EVENTOS", "valor": miles(vivos), "nota": "USGS · IGN · EMSC en vivo"},
-            {"etiqueta": "ÚLTIMAS 24 H", "valor": miles(n24 or 0), "nota": nota_24},
-            {
-                "etiqueta": "MEDIA DIARIA",
-                "valor": es_num(media or 0),
-                "nota": "media diaria de la magnitud",
-            },
-            {"etiqueta": "FUERTES M≥6", "valor": miles(calidad["fuertes"] or 0), "nota": "magnitud ≥ 6"},
-        ],
-        "lecturas": [
+        "catalogo": catalogo,
+        "fuentes": [
             {
                 "fuente": fila["fuente"],
-                "cuando": fila["consulted_at"].strftime("%d %b %H:%M") + " UTC",
-                "leidos": int(fila["record_count"] or 0),
+                "t": milis(fila["consulted_at"]),
+                "n": int(fila["record_count"] or 0),
             }
             for fila in lecturas
         ],
-        "bandas": [
-            {"etiqueta": etiqueta, "total": int(bandas[clave] or 0)}
-            for etiqueta, clave in (
-                ("<2", "m0"),
-                ("2–3", "m2"),
-                ("3–4", "m3"),
-                ("4–5", "m4"),
-                ("5–6", "m5"),
-                ("≥6", "m6"),
-            )
-        ],
-        "paises": [{"nombre": fila["nombre"], "total": int(fila["total"])} for fila in paises],
-        "mayores": [
-            {
-                "fecha": fila["occurred_at"].strftime("%m-%d"),
-                "fuente": fila["source"],
-                "mag": numero(fila["mag"]),
-                "lugar": (fila["place"] or "")[:48],
-            }
-            for fila in mayores
-        ],
         "cuarentena": [
-            {
-                "motivo": str(fila["motivo"]).replace("tipo distinto de earthquake: ", ""),
-                "total": int(fila["total"]),
-            }
+            {"motivo": fila["motivo"], "n": int(fila["n"])}
             for fila in motivos
         ],
     }

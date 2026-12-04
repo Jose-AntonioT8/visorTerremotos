@@ -31,7 +31,7 @@ WORKDIR /app
 COPY pipeline/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY pipeline/productor.py pipeline/consumidor.py pipeline/paises.py pipeline/api.py pipeline/fuentes.py pipeline/db_ssl.py ./
+COPY pipeline/productor.py pipeline/consumidor.py pipeline/paises.py pipeline/api.py pipeline/fuentes.py pipeline/db_ssl.py pipeline/mando_datos.py ./
 COPY render/ ./render/
 COPY frontend/public/datos/paises.geojson /datos/paises.geojson
 

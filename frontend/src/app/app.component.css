@@ -221,81 +221,30 @@ caption { text-align: left; margin-bottom: 8px; color: #94a3b8; }
   border-color: #5eead4;
 }
 
-.mando {
+.mando-plotly {
   background: #f8fafc;
-  color: #0f172a;
   border-radius: 16px;
-  padding: 18px;
   margin-bottom: 24px;
+  overflow-x: auto;
 }
 
-.mando-head h2 {
-  margin: 0 0 6px;
-  color: #0f172a;
+.mando-gd {
+  width: 1180px;
+  height: 1120px;
+  margin: 0 auto;
 }
 
-.mando-head p,
-.mando small,
-.mando-cuarentena {
-  color: #64748b;
-  margin: 4px 0;
-}
-
-.mando-lecturas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-}
-
-.mando-grid,
-.mando-split {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 12px;
-}
-
-.mando-split { grid-template-columns: 1.4fr 1fr; }
-
-.mando-card {
-  background: #fff;
-  border: 1px solid rgba(148, 163, 184, 0.45);
-  border-radius: 12px;
-  padding: 12px;
-}
-
-.mando-card p {
+.mando-aviso {
+  color: #b45309;
   margin: 0;
-  font-size: .72rem;
-  letter-spacing: .04em;
-  color: #64748b;
+  padding: 0 16px 16px;
 }
-
-.mando-card strong {
-  display: block;
-  margin: 6px 0;
-  font-size: 1.35rem;
-}
-
-.mando-kpi { font-size: 1.8rem; }
-
-.mando-card h3 {
-  margin: 0 0 10px;
-  font-size: 1rem;
-}
-
-.mando .bar-row span:first-child { color: #0f172a; }
-.mando table, .mando th, .mando td { color: #0f172a; }
-.mando th { color: #64748b; font-weight: 600; }
-
-.mando-cuarentena span { margin-right: 10px; }
 
 footer { padding: 18px 0; }
 footer span { display: inline-block; margin: 8px 12px; }
 footer p { font-size: .9rem; color: #94a3b8; }
 
 @media (max-width: 720px) {
-  .mando-grid, .mando-split { grid-template-columns: 1fr 1fr; }
   .globe { height: 58vh; min-height: 360px; }
   .quake-card { top: auto; bottom: 12px; right: 12px; left: 12px; width: auto; }
   .bar-row { grid-template-columns: minmax(100px, 140px) 1fr auto; }

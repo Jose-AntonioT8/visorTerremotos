@@ -10,84 +10,9 @@
   </nav>
 
   @if (vista() === 'mando') {
-    <section class="mando" aria-live="polite">
-      <header class="mando-head">
-        <h2>visorTerremotos · centro de mando</h2>
-        @if (mando(); as panel) {
-          <p>{{ panel.fuentes_txt }} · país en el {{ panel.cobertura }}% · {{ panel.rango }}</p>
-          <p class="mando-lecturas">
-            @for (lectura of panel.lecturas; track lectura.fuente) {
-              <span>{{ lectura.fuente.toUpperCase() }} {{ lectura.cuando }} · {{ lectura.leidos }} leídos</span>
-            }
-          </p>
-        }
-      </header>
-      @if (mandoEstado()) { <p class="warn">{{ mandoEstado() }}</p> }
-      @if (mando(); as panel) {
-        <div class="mando-grid">
-          @for (chip of panel.chips; track chip.etiqueta) {
-            <article class="mando-card mando-chip">
-              <p>{{ chip.etiqueta }}</p>
-              <strong>{{ chip.valor }}</strong>
-              <small>{{ chip.nota }}</small>
-            </article>
-          }
-        </div>
-        <div class="mando-grid">
-          @for (kpi of panel.kpis; track kpi.etiqueta) {
-            <article class="mando-card">
-              <p>{{ kpi.etiqueta }}</p>
-              <strong class="mando-kpi">{{ kpi.valor }}</strong>
-              <small>{{ kpi.nota }}</small>
-            </article>
-          }
-        </div>
-        <div class="mando-split">
-          <article class="mando-card">
-            <h3>Por magnitud</h3>
-            <div class="bars">
-              @for (bar of panel.bandas; track bar.etiqueta) {
-                <div class="bar-row"><span>{{ bar.etiqueta }}</span><span class="bar" [style.width.%]="barWidth(bar.total, panel.bandas)"></span><span>{{ bar.total }}</span></div>
-              }
-            </div>
-          </article>
-          <article class="mando-card">
-            <h3>Top países</h3>
-            <div class="bars">
-              @for (bar of panel.paises; track bar.nombre) {
-                <div class="bar-row"><span>{{ bar.nombre }}</span><span class="bar" [style.width.%]="barWidth(bar.total, panel.paises)"></span><span>{{ bar.total }}</span></div>
-              }
-            </div>
-          </article>
-        </div>
-        <article class="mando-card">
-          <h3>Mayores magnitudes</h3>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr><th>Fecha</th><th>Fuente</th><th>Mag</th><th>Lugar</th></tr>
-              </thead>
-              <tbody>
-                @for (fila of panel.mayores; track fila.fecha + fila.lugar + fila.mag) {
-                  <tr>
-                    <td>{{ fila.fecha }}</td>
-                    <td>{{ fila.fuente.toUpperCase() }}</td>
-                    <td>{{ fila.mag }}</td>
-                    <td>{{ fila.lugar }}</td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </div>
-          @if (panel.cuarentena.length) {
-            <p class="mando-cuarentena">Cuarentena ·
-              @for (item of panel.cuarentena; track item.motivo) {
-                <span>{{ item.motivo }} {{ item.total }}</span>
-              }
-            </p>
-          }
-        </article>
-      }
+    <section class="mando-plotly">
+      <div #mandoHost class="mando-gd">Cargando centro de mando…</div>
+      @if (mandoEstado()) { <p class="mando-aviso">{{ mandoEstado() }}</p> }
     </section>
   }
 

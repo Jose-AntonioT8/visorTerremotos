@@ -40,19 +40,16 @@ type Stats = {
   };
 };
 type TableRow = { id: string; time: string; mag: string; depth: string; country: string; place: string; source: string };
-type MandoTarjeta = { etiqueta: string; valor: string; nota: string };
-type Mando = {
-  generado: number;
-  rango: string;
-  cobertura: number;
-  fuentes_txt: string;
-  chips: MandoTarjeta[];
-  kpis: MandoTarjeta[];
-  lecturas: { fuente: string; cuando: string; leidos: number }[];
-  bandas: Bucket[];
-  paises: { nombre: string; total: number }[];
-  mayores: { fecha: string; fuente: string; mag: number | null; lugar: string }[];
-  cuarentena: { motivo: string; total: number }[];
+type MandoDatos = {
+  ahora: number;
+  calidad: {
+    vivos: number; campos_llenos: number; en_cuarentena: number; pasaron: number;
+    con_version: number; revisados: number; paises_mundo: number; paises_con_sismo: number;
+  } | null;
+  eventos: unknown[];
+  catalogo: unknown[] | null;
+  fuentes: { fuente: string; t: number; n: number }[];
+  cuarentena: { motivo: string; n: number }[];
 };
 type QuakePoint = {
   lat: number;
@@ -70,6 +67,10 @@ type QuakePoint = {
   label: string;
 };
 
+type MandoWindow = Window & {
+  Plotly?: { react: (gd: HTMLElement, data: unknown, layout: unknown, config: unknown) => Promise<unknown> };
+  montarMando?: (gd: HTMLElement, datos: MandoDatos) => Promise<void>;
+};
 const SOURCE_LABEL: Record<SourceId, string> = { ign: 'IGN', usgs: 'USGS', emsc: 'EMSC' };
 const EARTH_NIGHT = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-night.jpg';
 const EARTH_TOPO = 'https://cdn.jsdelivr.net/npm/three-globe/example/img/earth-topology.png';
@@ -172,6 +173,7 @@ type SourceCache = {
 })
 export class AppComponent implements AfterViewInit, OnDestroy {
   @ViewChild('globeHost', { static: true }) private globeHost!: ElementRef<HTMLDivElement>;
+  @ViewChild('mandoHost') private mandoHost?: ElementRef<HTMLDivElement>;
   private readonly zone = inject(NgZone);
 
   readonly mode = signal('Cargando configuración');
@@ -203,8 +205,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly autoRotate = signal(true);
   readonly cacheNotice = signal('');
   readonly vista = signal<'globo' | 'mando'>('globo');
-  readonly mando = signal<Mando | null>(null);
   readonly mandoEstado = signal('');
+  private mandoDatos: MandoDatos | null = null;
 
   private globe?: GlobeInstance;
   private timer?: ReturnType<typeof setTimeout>;
@@ -520,22 +522,47 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (vista === 'mando') void this.cargarMando();
   };
 
+  private script(src: string, listo: () => boolean): Promise<void> {
+    if (listo()) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error(src));
+      document.head.appendChild(script);
+    });
+  }
+
+  private async pintarMando(): Promise<void> {
+    const host = this.mandoHost?.nativeElement;
+    if (!host || !this.mandoDatos || this.vista() !== 'mando' || this.destroyed) return;
+    await this.script('https://cdn.plot.ly/plotly-4.1.1.min.js', () => Boolean((window as MandoWindow).Plotly));
+    await this.script('mando-figura.js', () => Boolean((window as MandoWindow).montarMando));
+    host.textContent = 'Cargando centro de mando…';
+    await (window as MandoWindow).montarMando?.(host, this.mandoDatos);
+  }
+
   private async cargarMando(): Promise<void> {
     const config = this.activeConfig;
     if (!config || config.mode !== 'api') {
       this.mandoEstado.set('El centro de mando lee la API en vivo.');
       return;
     }
+    if (this.mandoDatos) {
+      setTimeout(() => void this.pintarMando(), 0);
+      return;
+    }
     const headers: Record<string, string> = {};
     if (config.skipNgrokWarning) headers['ngrok-skip-browser-warning'] = '1';
     try {
-      const data = await this.readJson<Mando>(`${config.apiUrl.replace(/\/$/, '')}/api/mando`, headers);
+      const data = await this.readJson<MandoDatos>(`${config.apiUrl.replace(/\/$/, '')}/api/mando`, headers, 120000);
       if (this.destroyed) return;
-      this.mando.set(data);
+      this.mandoDatos = data;
       this.mandoEstado.set('');
+      setTimeout(() => void this.pintarMando(), 0);
     } catch {
       if (this.destroyed) return;
-      this.mandoEstado.set('No se pudo leer /api/mando. Si el despliegue acaba de salir, espera un minuto y recarga.');
+      this.mandoEstado.set('No se pudo cargar el centro de mando. Si el despliegue acaba de salir, espera un minuto y recarga.');
     }
   }
 
