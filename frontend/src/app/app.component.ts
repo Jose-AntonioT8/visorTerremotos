@@ -208,6 +208,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly vista = signal<'globo' | 'mando'>('globo');
   readonly mandoEstado = signal('');
   private mandoDatos: MandoDatos | null = null;
+  private leyendoMando = false;
   private reintentosCatalogo = 0;
 
   private globe?: GlobeInstance;
@@ -540,7 +541,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     if (!host || !this.mandoDatos || this.vista() !== 'mando' || this.destroyed) return;
     await this.script('https://cdn.plot.ly/plotly-4.1.1.min.js', () => Boolean((window as MandoWindow).Plotly));
     await this.script('mando-figura.js', () => Boolean((window as MandoWindow).montarMando));
-    host.textContent = 'Cargando centro de mando…';
+    if (this.destroyed || this.vista() !== 'mando' || host !== this.mandoHost?.nativeElement) return;
+    if (!host.classList.contains('js-plotly-plot')) host.textContent = 'Cargando centro de mando…';
     await (window as MandoWindow).montarMando?.(host, this.mandoDatos);
   }
 
@@ -551,11 +553,14 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (this.mandoDatos) {
-      setTimeout(() => void this.pintarMando(), 0);
+      const host = this.mandoHost?.nativeElement;
+      if (host && !host.classList.contains('js-plotly-plot')) setTimeout(() => void this.pintarMando(), 0);
       return;
     }
+    if (this.leyendoMando) return;
     const headers: Record<string, string> = {};
     if (config.skipNgrokWarning) headers['ngrok-skip-browser-warning'] = '1';
+    this.leyendoMando = true;
     try {
       const data = await this.readJson<MandoDatos>(`${config.apiUrl.replace(/\/$/, '')}/api/mando`, headers, 120000);
       if (this.destroyed) return;
@@ -572,6 +577,8 @@ export class AppComponent implements AfterViewInit, OnDestroy {
     } catch {
       if (this.destroyed) return;
       this.mandoEstado.set('No se pudo cargar el centro de mando. Si el despliegue acaba de salir, espera un minuto y recarga.');
+    } finally {
+      this.leyendoMando = false;
     }
   }
 
