@@ -48,6 +48,7 @@ type MandoDatos = {
   } | null;
   eventos: unknown[];
   catalogo: unknown[] | null;
+  catalogo_estado?: string;
   fuentes: { fuente: string; t: number; n: number }[];
   cuarentena: { motivo: string; n: number }[];
 };
@@ -207,6 +208,7 @@ export class AppComponent implements AfterViewInit, OnDestroy {
   readonly vista = signal<'globo' | 'mando'>('globo');
   readonly mandoEstado = signal('');
   private mandoDatos: MandoDatos | null = null;
+  private reintentosCatalogo = 0;
 
   private globe?: GlobeInstance;
   private timer?: ReturnType<typeof setTimeout>;
@@ -560,6 +562,13 @@ export class AppComponent implements AfterViewInit, OnDestroy {
       this.mandoDatos = data;
       this.mandoEstado.set('');
       setTimeout(() => void this.pintarMando(), 0);
+      if (data.catalogo == null && data.catalogo_estado === 'pendiente' && this.reintentosCatalogo < 8) {
+        this.reintentosCatalogo += 1;
+        setTimeout(() => {
+          this.mandoDatos = null;
+          void this.cargarMando();
+        }, 8000);
+      }
     } catch {
       if (this.destroyed) return;
       this.mandoEstado.set('No se pudo cargar el centro de mando. Si el despliegue acaba de salir, espera un minuto y recarga.');

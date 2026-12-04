@@ -341,14 +341,17 @@
       roundCard(lx0, r3y0, lx1, r3y1, 0.012),
       roundCard(rx0, r3y0, rx1, r3y1, 0.012),
     ];
-    let notaMedia = "No se pudo leer el catálogo USGS 2025";
+    const avisoCatalogo = datos.catalogo_estado === "pendiente"
+      ? "Leyendo el catálogo USGS 2025…"
+      : "No se pudo leer el catálogo USGS 2025";
+    let notaMedia = avisoCatalogo;
     if (bajo) notaMedia = "El catálogo 2025 solo incluye M≥4";
     else if (maximoDiario != null) {
       notaMedia = `USGS M≥4 · ${mes ? MES[mes - 1] : "365 días"} · media ${esNum(mediaDiaria)} · mediana ${esNum(medianaDiaria)}`;
     }
     const notaHist = hist
       ? `USGS M≥4 · ${miles(hist.reduce((s, n) => s + n, 0))} sismos${banda ? ` · filtro M ${banda}` : ""}${pais ? ` · ${pais}` : ""}`
-      : "No se pudo leer el catálogo USGS 2025";
+      : avisoCatalogo;
     const tituloMapa = historico ? `Epicentros · ${MES[mes - 1]} 2025` : (banda || pais ? "Epicentros" : "Epicentros M≥4");
     const detalleMapa = `${miles(mapa.length)} sismos · ${somerosPct}% a menos de 70 km · máxima ${String(maxMag).replace(".", ",")}`;
     let rango = "";
@@ -593,7 +596,8 @@
       }, 0);
     };
     return pintar().then(() => {
-      if (gd._mandoEscucha) return;
+      if (gd._mandoEscucha && gd._mandoClickPrevio) gd.removeListener("plotly_click", gd._mandoClickPrevio);
+      gd._mandoClickPrevio = gd._mandoClick;
       gd._mandoEscucha = true;
       gd.on("plotly_click", gd._mandoClick);
     });

@@ -60,6 +60,37 @@ async def abrir_pool():
     )
 
 
+async def refrescar_catalogo(app: FastAPI):
+    """El CSV de 2025 se baja fuera de la petición: si no, el chequeo de salud no responde."""
+    app.state.catalogo_2025 = None
+    app.state.catalogo_estado = "pendiente"
+    await asyncio.sleep(2)
+    while True:
+        pool = getattr(app.state, "pool", None)
+        if pool is None:
+            await asyncio.sleep(10)
+            continue
+        try:
+            async with pool.acquire() as conn:
+                tabla = await conn.fetch("SELECT admin_name, name_es FROM pais")
+            filas = await asyncio.to_thread(
+                catalogo_2025,
+                [(fila["admin_name"], fila["name_es"]) for fila in tabla],
+            )
+        except Exception as exc:
+            print(f"Catálogo 2025 no disponible: {exc}", flush=True)
+            if app.state.catalogo_2025 is None:
+                app.state.catalogo_estado = "error"
+            await asyncio.sleep(120)
+            continue
+        if filas is None and app.state.catalogo_2025 is None:
+            app.state.catalogo_estado = "error"
+        else:
+            app.state.catalogo_2025 = filas
+            app.state.catalogo_estado = "listo"
+        await asyncio.sleep(6 * 3600)
+
+
 async def mantener_pool(app: FastAPI):
     """Reintenta el login sin tumbar el proceso, para que Render vea el puerto."""
     espera = 15
@@ -97,10 +128,12 @@ async def vida(app: FastAPI):
     app.state.nombres_pais = {}
     app.state.subregion_pais = {}
     tarea = asyncio.create_task(mantener_pool(app))
+    catalogo = asyncio.create_task(refrescar_catalogo(app))
     try:
         yield
     finally:
         tarea.cancel()
+        catalogo.cancel()
         pool = getattr(app.state, "pool", None)
         if pool is not None:
             await pool.close()
@@ -181,9 +214,13 @@ async def salud():
     pool = getattr(app.state, "pool", None)
     if pool is None:
         return {"estado": "sin_base", "last_ingestion": None}
-    async with pool.acquire() as conn:
-        await conn.fetchval("SELECT 1")
-        ingesta = await ultima_ingesta(conn)
+    try:
+        async with asyncio.timeout(2):
+            async with pool.acquire() as conn:
+                await conn.fetchval("SELECT 1")
+                ingesta = await ultima_ingesta(conn)
+    except TimeoutError:
+        return {"estado": "sin_base", "last_ingestion": None}
     return {"estado": "ok", "last_ingestion": ingesta}
 
 
@@ -498,11 +535,6 @@ async def mando():
             ORDER BY n DESC
             """
         )
-        tabla_paises = await conn.fetch("SELECT admin_name, name_es FROM pais")
-    catalogo = await asyncio.to_thread(
-        catalogo_2025,
-        [(fila["admin_name"], fila["name_es"]) for fila in tabla_paises],
-    )
     return {
         "ahora": milis(ahora),
         "calidad": {
@@ -528,7 +560,8 @@ async def mando():
             ]
             for fila in eventos
         ],
-        "catalogo": catalogo,
+        "catalogo": getattr(app.state, "catalogo_2025", None),
+        "catalogo_estado": getattr(app.state, "catalogo_estado", "pendiente"),
         "fuentes": [
             {
                 "fuente": fila["fuente"],
